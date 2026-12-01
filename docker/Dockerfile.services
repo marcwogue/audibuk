@@ -1,0 +1,15 @@
+# docker/Dockerfile.service
+# Contexte de build : racine du dépôt. Argument SERVICE : nom du module Maven.
+FROM maven:3.9-eclipse-temurin-21 AS build
+ARG SERVICE
+WORKDIR /src
+COPY . .
+RUN mvn -q -B -pl ${SERVICE} -am package -DskipTests
+FROM eclipse-temurin:21-jre
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends curl \
+  && rm -rf /var/lib/apt/lists/*
+ARG SERVICE
+COPY --from=build /src/${SERVICE}/target/*.jar /app/app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

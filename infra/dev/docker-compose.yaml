@@ -1,0 +1,130 @@
+# infra/dev/docker-compose.yml
+# Infrastructure seule. Les services Spring tournent sur la machine, hors Docker.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.8.0
+    ports:
+      - "9092:9092"
+    environment:
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: PLAINTEXT://:29092,PLAINTEXT_HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        K=/opt/kafka/bin/kafka-topics.sh
+        mk() {
+          $$K --bootstrap-server kafka:29092 --create --if-not-exists \
+            --topic $$1 --partitions $$2 --config retention.ms=$$3
+        }
+        mk book-chunks 4 86400000
+        mk book-chunks.DLT 1 604800000
+        mk book-progress 4 86400000
+        mk book-created 4 604800000
+        mk book-ready 4 604800000
+        mk book-failed 4 604800000
+        mk book-deleted 4 604800000
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2 # vérifier le tag avant usage
+    ports:
+      - "8089:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: audibuk
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: app
+      KC_DB_PASSWORD: app
+      KC_HOSTNAME: http://localhost:8180 # issuer fixe, identique pour mobile et services
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak/realm-pdf-audiobook.json:/opt/keycloak/data/import/realm-pdf-audiobook.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  minio:
+    image: pgsty/minio:latest # épingler une version précise
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio-secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image:  pgsty/minio:latest  # l'entrypoint de l'image est déjà mc
+    restart: "no"
+    environment:
+      MC_HOST_local: http://minio:minio-secret@minio:9000
+    command: ["mb", "--ignore-existing", "local/audibuk-sources", "local/audibuk-chunks", "local/audibuk-audio"]
+    depends_on:
+      minio:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  miniodata:

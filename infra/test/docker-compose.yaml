@@ -1,0 +1,114 @@
+# infra/test/docker-compose.yml
+# Infrastructure et services Spring, chacun dans son conteneur.
+# Lancé par launch.sh. Nécessite Docker Compose v2.20 ou plus (directive include).
+
+include:
+  - ../dev/docker-compose.yml
+
+x-spring-common: &spring-common
+  CONFIG_SERVER_URL: http://config-server:8888
+  EUREKA_URL: http://discovery:8761/eureka/
+  KEYCLOAK_JWK_URI: http://keycloak:8080/realms/pdf-audiobook/protocol/openid-connect/certs
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  MINIO_ENDPOINT: http://minio:9000
+  DB_HOST: postgres
+
+services:
+  config-server:
+    image: audibuk/config-server:test
+    environment:
+      CONFIG_REPO_PATH: /config-repo
+    volumes:
+      - ../../config-repo:/config-repo:ro
+    ports:
+      - "8888:8888"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8888/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  discovery:
+    image: audibuk/discovery:test
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  gateway:
+    image: audibuk/gateway:test
+    environment: *spring-common
+    ports:
+      - "8080:8080"
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  user-service:
+    image: audibuk/user-service:test
+    environment:
+      <<: *spring-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  library-service:
+    image: audibuk/library-service:test
+    environment:
+      <<: *spring-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      config-server:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  engine-service:
+    image: audibuk/engine-service:test
+    environment:
+      <<: *spring-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+      config-server:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
