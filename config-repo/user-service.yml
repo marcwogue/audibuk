@@ -1,0 +1,13 @@
+# config-repo/user-service.yml
+server:
+  port: 8081
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/users
+    username: app
+    password: app                    # dev uniquement
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true

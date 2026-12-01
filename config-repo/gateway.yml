@@ -1,0 +1,21 @@
+# config-repo/gateway.yml
+server:
+  port: 8080
+spring:
+  cloud:
+    gateway:
+      httpclient:
+        response-timeout: 30m        # le flux SSE reste ouvert pendant le traitement
+      routes:
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/users/**
+        - id: library-service
+          uri: lb://library-service
+          predicates:
+            - Path=/library/**
+        - id: engine-service
+          uri: lb://engine-service
+          predicates:
+            - Path=/books/**
