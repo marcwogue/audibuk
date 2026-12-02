@@ -18,9 +18,10 @@ require() {
 
 build_images() {
     for svc in "${SERVICES[@]}"; do
-        local dockerfile="$ROOT/docker/Dockerfile.service"
+        local dockerfile="$ROOT/docker/Dockerfile.services"
+        echo  "$dockerfile"
         if [[ "$svc" == "engine-service" ]]; then
-            dockerfile="$ROOT/docker/Dockerfile.engine"
+            dockerfile="$ROOT/docker/Dockerfile.engines"
         fi
 
         echo ">>> Build de audibuk/$svc:test"

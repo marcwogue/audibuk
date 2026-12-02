@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: app
       POSTGRES_DB: app
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - pgdata:/var/lib/postgresql/data
@@ -93,7 +93,7 @@ services:
     ports:
       - "8180:8080"
     volumes:
-      - ./keycloak/realm-pdf-audiobook.json:/opt/keycloak/data/import/realm-pdf-audiobook.json:ro
+      - ./keycloak:/opt/keycloak/data/import:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -118,6 +118,7 @@ services:
   minio-init:
     image:  pgsty/minio:latest  # l'entrypoint de l'image est déjà mc
     restart: "no"
+    entrypoint: mc
     environment:
       MC_HOST_local: http://minio:minio-secret@minio:9000
     command: ["mb", "--ignore-existing", "local/audibuk-sources", "local/audibuk-chunks", "local/audibuk-audio"]
